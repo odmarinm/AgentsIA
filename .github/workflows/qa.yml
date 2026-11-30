@@ -1,0 +1,45 @@
+name: QA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: https://petstore.swagger.io/v2
+      REQUEST_TIMEOUT: "30"
+      AI_MODEL: claude-opus-5-5
+      AI_EFFORT: medium
+      AI_MAX_ITERATIONS: "25"
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+
+      - name: Unit tests of the agent tools and guardrails
+        run: python -m pytest
+
+      - name: API test suite
+        id: suite
+        continue-on-error: true
+        run: python -m behave
+
+      # Autonomous triage in CI: runs only if the suite failed and the secret is configured.
+      - name: AI failure analysis
+        if: steps.suite.outcome == 'failure' && env.ANTHROPIC_API_KEY != ''
+        run: python -m ai_agents analyze
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports
+          path: reports/
+
+      - name: Fail the job if the suite failed
+        if: steps.suite.outcome == 'failure'
+        run: exit 1
